@@ -310,7 +310,15 @@ function ecranTaches() {
     ${barreOngletsTaches()}
     ${etat.ficheTache !== null ? ficheTache() : ""}
     ${etat.ficheRaccourci ? ficheRaccourci() : ""}
-    ${etat.message ? `<div class="message" role="status">${echapper(etat.message)}${etat.annulerGeste && /^Tâche (faite|supprimée)$/.test(etat.message) ? ' <button class="lien annuler" data-action="annuler-geste">Annuler</button>' : ""}</div>` : ""}`;
+    ${messageAvecAnnulation()}`;
+}
+
+// Message en bas d'écran, avec « Annuler » juste après un geste (aussi utilisé par le brief)
+function messageAvecAnnulation() {
+  if (!etat.message) return "";
+  const annuler = etat.annulerGeste && /^Tâche (faite|supprimée)$/.test(etat.message)
+    ? ' <button class="lien annuler" data-action="annuler-geste">Annuler</button>' : "";
+  return `<div class="message" role="status">${echapper(etat.message)}${annuler}</div>`;
 }
 
 // ── Interactions (appelées par les gestionnaires de app.js) ───────────────────

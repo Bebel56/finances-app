@@ -33,12 +33,8 @@ function lireCompte() {
   try { return localStorage.getItem("compte"); } catch { return null; }
 }
 
-function lireMasque() {
-  try { return localStorage.getItem("masque") === "1"; } catch { return false; }
-}
-
 const etat = {
-  masque: lireMasque(),    // montants remplacés par XXX (bouton œil, ou deux secousses du téléphone)
+  masque: false,           // masquage des montants retiré (déc. 2026) : toujours affichés
   mode: lireMode(),        // "mois" (calendrier) | "paie" (de salaire à salaire)
   comptes: [],             // comptes accessibles : { compte, nom, type }
   compte: lireCompte(),    // compte affiché
@@ -461,7 +457,6 @@ function entete() {
       <div class="actions">
         <button class="icone" data-action="mois" data-decalage="-1" aria-label="Mois précédent" ${i <= 0 ? "disabled" : ""}>${ICONES.precedent}</button>
         <button class="icone" data-action="mois" data-decalage="1" aria-label="Mois suivant" ${i >= etat.listeMois.length - 1 ? "disabled" : ""}>${ICONES.suivant}</button>
-        <button class="icone" data-action="masquer" aria-label="${etat.masque ? "Afficher les montants" : "Masquer les montants"}" aria-pressed="${etat.masque}">${etat.masque ? ICONES.oeilBarre : ICONES.oeil}</button>
         <button class="icone" data-action="deconnexion" aria-label="Se déconnecter">${ICONES.sortir}</button>
       </div>
     </header>
@@ -930,61 +925,6 @@ function rendre() {
   }
 }
 
-// ── Masquage des montants ──────────────────────────────────────────────────────
-function basculerMasque() {
-  etat.masque = !etat.masque;
-  try { localStorage.setItem("masque", etat.masque ? "1" : "0"); } catch { /* le choix vaut pour cette session */ }
-  rendre();
-}
-
-// Deux secousses rapprochées du téléphone masquent ou réaffichent les montants.
-// Sur iPhone, l'accès aux mouvements doit être autorisé après un geste : on le demande
-// au premier appui sur le bouton œil.
-const secousse = { ecoute: false, dernier: null, instants: [] };
-
-function surMouvement(evenement) {
-  const a = evenement.accelerationIncludingGravity;
-  if (!a || a.x === null) return;
-  const precedent = secousse.dernier;
-  secousse.dernier = { x: a.x, y: a.y, z: a.z };
-  if (!precedent) return;
-
-  const variation = Math.abs(a.x - precedent.x) + Math.abs(a.y - precedent.y) + Math.abs(a.z - precedent.z);
-  const maintenant = Date.now();
-  // Une secousse franche, comptée une seule fois même si elle dure quelques mesures
-  if (variation < 28 || maintenant - (secousse.instants.at(-1) ?? 0) < 300) return;
-
-  secousse.instants = [...secousse.instants.filter((t) => maintenant - t < 1500), maintenant];
-  if (secousse.instants.length >= 2) {
-    secousse.instants = [];
-    basculerMasque();
-  }
-}
-
-async function activerSecousse() {
-  if (secousse.ecoute || typeof DeviceMotionEvent === "undefined") return;
-  try {
-    if (typeof DeviceMotionEvent.requestPermission === "function") {
-      if ((await DeviceMotionEvent.requestPermission()) !== "granted") return;
-    }
-    window.addEventListener("devicemotion", surMouvement);
-    secousse.ecoute = true;
-    try { localStorage.setItem("secousse", "1"); } catch { /* sans importance */ }
-  } catch (e) {
-    console.error(e);
-  }
-}
-// Android et navigateurs sans demande d'autorisation : actif tout de suite
-if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission !== "function") activerSecousse();
-
-// iPhone : l'autorisation est redemandée à chaque lancement de l'application. Si la secousse a
-// déjà été activée une fois, on la réactive au premier appui, où qu'il soit.
-document.addEventListener("click", () => {
-  let dejaActivee = false;
-  try { dejaActivee = localStorage.getItem("secousse") === "1"; } catch { /* sans importance */ }
-  if (dejaActivee) activerSecousse();
-}, { once: true });
-
 // ── Interactions ───────────────────────────────────────────────────────────────
 racine.addEventListener("click", async (evenement) => {
   const cible = evenement.target.closest("[data-action]");
@@ -1173,10 +1113,6 @@ racine.addEventListener("click", async (evenement) => {
       break;
     case "abandonner-2fa":
       await abandonnerActivation();
-      break;
-    case "masquer":
-      basculerMasque();
-      activerSecousse();
       break;
     case "deconnexion":
       await sb.auth.signOut();
