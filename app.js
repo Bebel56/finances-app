@@ -335,8 +335,8 @@ async function chargerEvolution(forcer = false) {
 async function toutCharger() {
   etat.erreur = null;
   const finances = (async () => { await chargerReferences(); await chargerMois(); })();
-  const [resultatFinances, resultatTaches] = await Promise.allSettled([finances, chargerTaches()]);
-  for (const r of [resultatFinances, resultatTaches]) {
+  const [resultatFinances, resultatTaches, resultatBriefs] = await Promise.allSettled([finances, chargerTaches(), chargerBriefs()]);
+  for (const r of [resultatFinances, resultatTaches, resultatBriefs]) {
     if (r.status === "rejected") {
       etat.erreur = "Impossible de charger les données. Vérifie ta connexion.";
       console.error(r.reason);
@@ -895,6 +895,11 @@ function rendre() {
   if (!etat.session) { racine.innerHTML = ecranConnexion(); return; }
   if (etat.ecran === "code") { racine.innerHTML = ecranCode(); return; }
   if (etat.ecran === "activation") { racine.innerHTML = ecranActivation(); return; }
+  if (etat.section === "brief") {
+    racine.classList.remove("masque");
+    racine.innerHTML = ecranBrief();
+    return;
+  }
   if (etat.section === "taches") {
     racine.classList.remove("masque");
     racine.innerHTML = ecranTaches();
@@ -988,6 +993,8 @@ racine.addEventListener("click", async (evenement) => {
   if (cible.classList.contains("voile") && evenement.target !== cible) return;
   // Actions de la section Tâches (taches.js)
   if (await actionTaches(cible)) return;
+  // Actions de la section Brief (brief.js)
+  if (actionBrief(cible)) return;
 
   switch (cible.dataset.action) {
     case "onglet":
@@ -1275,7 +1282,7 @@ sb.auth.onAuthStateChange((evenement, session) => {
     // Hors du rappel d'authentification, pour ne pas bloquer le client Supabase
     setTimeout(apresConnexion, 0);
   } else if (!session) {
-    Object.assign(etat, { operations: [], listeMois: [], mois: null, fiche: null, onglet: "synthese", ecran: null, mfa: null, doubleAuthActive: false, flux: new Map(), depensesMensuelles: [], finFenetre: null, cleEvolution: null, comptes: [], apports: [], taches: [], ficheTache: null });
+    Object.assign(etat, { operations: [], listeMois: [], mois: null, fiche: null, onglet: "synthese", ecran: null, mfa: null, doubleAuthActive: false, flux: new Map(), depensesMensuelles: [], finFenetre: null, cleEvolution: null, comptes: [], apports: [], taches: [], ficheTache: null, briefs: [], indexBrief: 0, section: "brief", annulerGeste: null });
     rendre();
   }
 });

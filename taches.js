@@ -5,16 +5,12 @@ const ESPACES = { perso: "Perso", molie: "Molie", hexabel: "Hexabel" };
 const STATUTS_TACHE = { a_faire: "À faire", en_cours: "En cours", fait: "Fait", abandonne: "Abandonnée" };
 const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 
-function lireSection() {
-  try { return localStorage.getItem("section") === "finances" ? "finances" : "taches"; } catch { return "taches"; }
-}
-
 function lireEspaceAjout() {
   try { return ESPACES[localStorage.getItem("espace")] ? localStorage.getItem("espace") : "perso"; } catch { return "perso"; }
 }
 
 Object.assign(etat, {
-  section: lireSection(),       // "taches" | "finances"
+  section: "brief",             // "brief" | "taches" | "finances" — l'app s'ouvre toujours sur le brief
   taches: [],
   ongletTaches: "aujourdhui",   // aujourdhui | a-venir | toutes
   filtreEspace: null,           // vue « Toutes » : un espace ou tous
@@ -87,6 +83,7 @@ function libelleEcheance(date) {
 function navigationSections() {
   return `
     <nav class="sections" aria-label="Sections">
+      <button class="${etat.section === "brief" ? "actif" : ""}" data-action="section" data-section="brief">Brief</button>
       <button class="${etat.section === "taches" ? "actif" : ""}" data-action="section" data-section="taches">Tâches</button>
       <button class="${etat.section === "finances" ? "actif" : ""}" data-action="section" data-section="finances">Finances</button>
     </nav>`;
@@ -132,7 +129,7 @@ function ligneTache(t) {
     t.note ? "<span>note</span>" : "",
   ].filter(Boolean).join("");
   return `
-    <div class="tache ${fini ? "finie" : ""}">
+    <div class="tache ${fini ? "finie" : ""}" data-id="${t.id}">
       <button class="coche-tache ${t.statut === "fait" ? "faite" : ""}" data-action="cocher-tache" data-id="${t.id}"
         role="checkbox" aria-checked="${t.statut === "fait"}" aria-label="${t.statut === "fait" ? "Rouvrir" : "Marquer comme faite"} : ${echapper(t.titre)}">${t.statut === "fait" ? "✓" : ""}</button>
       <button class="contenu-tache" data-action="ouvrir-tache" data-id="${t.id}">
@@ -313,7 +310,7 @@ function ecranTaches() {
     ${barreOngletsTaches()}
     ${etat.ficheTache !== null ? ficheTache() : ""}
     ${etat.ficheRaccourci ? ficheRaccourci() : ""}
-    ${etat.message ? `<div class="message" role="status">${echapper(etat.message)}</div>` : ""}`;
+    ${etat.message ? `<div class="message" role="status">${echapper(etat.message)}${etat.annulerGeste && /^Tâche (faite|supprimée)$/.test(etat.message) ? ' <button class="lien annuler" data-action="annuler-geste">Annuler</button>' : ""}</div>` : ""}`;
 }
 
 // ── Interactions (appelées par les gestionnaires de app.js) ───────────────────
@@ -352,6 +349,7 @@ async function actionTaches(cible) {
       const t = etat.taches.find((x) => x.id === id);
       if (!t) return true;
       if (t.source === "intranet") { afficherMessage("Cette tâche se termine dans l'intranet Molie"); return true; }
+      etat.annulerGeste = null;
       const fait = t.statut !== "fait";
       // Affichage immédiat, confirmé par la base juste après
       t.statut = fait ? "fait" : "a_faire";
@@ -420,6 +418,9 @@ async function actionTaches(cible) {
       await enregistrerTache("modifier_tache", { p_id: idTache, p_statut: statut }, `Tâche : ${STATUTS_TACHE[statut].toLowerCase()}`);
       return true;
     }
+    case "annuler-geste":
+      await annulerGeste();
+      return true;
     case "supprimer-tache": {
       const idTache = etat.ficheTache;
       if (!confirm("Supprimer définitivement cette tâche ?")) return true;
@@ -475,4 +476,74 @@ function restaurerSaisieAjout() {
   f.echeance.value = saisieAjout.echeance;
   f.titre.focus();
   saisieAjout = null;
+}
+
+// ── Gestes : glisser une tâche ─────────────────────────────────────────────────
+// Vers la droite : faite. Vers la gauche : supprimée (passée en « abandonnée », récupérable
+// pendant 14 jours dans Toutes › tâches terminées, et annulable tout de suite).
+const SEUIL_GESTE = 90;
+let geste = null;
+let ignorerClic = false;
+
+racine.addEventListener("touchstart", (e) => {
+  const ligne = e.target.closest(".tache[data-id]");
+  if (!ligne || e.touches.length > 1) { geste = null; return; }
+  geste = { ligne, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, horizontal: null };
+}, { passive: true });
+
+racine.addEventListener("touchmove", (e) => {
+  if (!geste) return;
+  const dx = e.touches[0].clientX - geste.x;
+  const dy = e.touches[0].clientY - geste.y;
+  if (geste.horizontal === null && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) geste.horizontal = Math.abs(dx) > Math.abs(dy);
+  if (!geste.horizontal) return;
+  e.preventDefault();
+  geste.dx = dx;
+  geste.ligne.classList.add("en-glisse");
+  geste.ligne.style.transform = `translateX(${dx}px)`;
+  geste.ligne.classList.toggle("geste-fait", dx > SEUIL_GESTE);
+  geste.ligne.classList.toggle("geste-supprimer", dx < -SEUIL_GESTE);
+}, { passive: false });
+
+racine.addEventListener("touchend", async () => {
+  if (!geste) return;
+  const { ligne, dx, horizontal } = geste;
+  geste = null;
+  if (!horizontal) return;
+  ignorerClic = true;
+  setTimeout(() => { ignorerClic = false; }, 400);
+  ligne.classList.remove("en-glisse");
+  ligne.style.transform = "";
+  if (Math.abs(dx) < SEUIL_GESTE) { ligne.classList.remove("geste-fait", "geste-supprimer"); return; }
+  await appliquerGeste(Number(ligne.dataset.id), dx > 0 ? "fait" : "abandonne");
+});
+
+racine.addEventListener("touchcancel", () => {
+  if (geste) { geste.ligne.classList.remove("en-glisse", "geste-fait", "geste-supprimer"); geste.ligne.style.transform = ""; }
+  geste = null;
+});
+
+// Un glissement se termine sur la ligne : il ne doit pas ouvrir la fiche
+racine.addEventListener("click", (e) => {
+  if (ignorerClic) { e.stopImmediatePropagation(); e.preventDefault(); }
+}, true);
+
+async function appliquerGeste(id, statut) {
+  const t = etat.taches.find((x) => x.id === id);
+  if (!t) return;
+  if (t.source === "intranet") { afficherMessage("Cette tâche se modifie dans l'intranet Molie"); return; }
+  if (!estOuverte(t)) { rendre(); return; }
+  const precedent = t.statut;
+  t.statut = statut;
+  t.termine_le = new Date().toISOString();
+  etat.annulerGeste = { id, statut: precedent };
+  rendre();
+  await enregistrerTache("modifier_tache", { p_id: id, p_statut: statut }, statut === "fait" ? "Tâche faite" : "Tâche supprimée");
+}
+
+async function annulerGeste() {
+  const a = etat.annulerGeste;
+  if (!a) return;
+  etat.annulerGeste = null;
+  await enregistrerTache("modifier_tache", { p_id: a.id, p_statut: a.statut }, "Annulé");
 }
