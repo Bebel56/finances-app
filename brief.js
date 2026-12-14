@@ -92,7 +92,8 @@ function ecranBrief() {
       ${blocs.map((bloc) => `
         <section class="carte brief-bloc ${bloc.cle}">
           <h2>${ICONES_BRIEF[bloc.cle]}${bloc.titre}</h2>
-          ${bloc.lignes.map((l) => `<p>${echapper(l)}</p>`).join("")}
+          ${bloc.lignes.map((l) => ligneBrief(bloc, l)).join("")}
+          ${bloc.cle === "rater" && bloc.lignes.some((l) => tachePourLigne(l)) ? '<p class="note brief-aide">Glisse une tâche : vers la droite = faite, vers la gauche = supprimée.</p>' : ""}
         </section>`).join("")}`;
 
   return `
@@ -104,7 +105,27 @@ function ecranBrief() {
     ${messageBrief()}`;
 }
 
-const messageBrief = () => etat.message ? `<div class="message" role="status">${echapper(etat.message)}</div>` : "";
+const messageBrief = () => messageAvecAnnulation();
+
+// Retrouve la tâche d'une ligne « À ne pas rater » (« titre · Espace · depuis le JJ/MM »).
+// Le brief raccourcit les titres à 60 caractères : on compare le début. Les engagements (🤝) ne sont pas des tâches.
+const normaliser = (texte) => texte.toLowerCase().replace(/[…]|\.{3}$/g, "").replace(/\s+/g, " ").trim();
+function tachePourLigne(ligne) {
+  if (ligne.startsWith("🤝") || ligne.startsWith("+")) return null;
+  const titre = normaliser(ligne.split(" · ")[0]);
+  if (titre.length < 6) return null;
+  const correspond = (t) => {
+    const x = normaliser(t.titre);
+    return x === titre || x.startsWith(titre) || titre.startsWith(x);
+  };
+  return etat.taches.find((t) => estOuverte(t) && correspond(t)) ?? etat.taches.find(correspond) ?? null;
+}
+
+function ligneBrief(bloc, ligne) {
+  const t = bloc.cle === "rater" ? tachePourLigne(ligne) : null;
+  if (!t) return `<p class="brief-ligne">${echapper(ligne)}</p>`;
+  return `<div class="brief-ligne tache ${estOuverte(t) ? "" : "finie"}" data-id="${t.id}"><span class="titre-tache">${echapper(ligne)}</span></div>`;
+}
 
 // Renvoie true si l'action concernait le brief
 function actionBrief(cible) {

@@ -454,8 +454,10 @@ p.dates.sans-marge { margin: 2px 0 0; }
 }
 .brief-bloc.rater h2 { color: var(--alerte); }
 .brief-bloc h2 svg, .brief-calme svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.brief-bloc p { margin: 0; padding: 6px 0; font-size: 15px; border-top: 1px solid var(--trait); overflow-wrap: anywhere; }
-.brief-bloc h2 + p { border-top: none; padding-top: 0; }
+.brief-bloc .brief-ligne { margin: 0; padding: 6px 0; font-size: 15px; border-top: 1px solid var(--trait); border-bottom: none; overflow-wrap: anywhere; }
+.brief-bloc h2 + .brief-ligne { border-top: none; padding-top: 0; }
+.brief-bloc .brief-ligne.tache { display: block; }
+.brief-bloc .brief-aide { margin: 8px 0 0; font-size: 12px; }
 .brief-calme {
   display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 12px;
   padding: 32px 20px; border-radius: var(--rayon); background: var(--carte); text-align: center; color: var(--entree);
