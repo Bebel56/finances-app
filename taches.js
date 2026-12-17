@@ -16,6 +16,7 @@ Object.assign(etat, {
   filtreEspace: null,           // vue « Toutes » : un espace ou tous
   afficherTerminees: false,
   espaceAjout: lireEspaceAjout(),
+  ajoutIdee: false,             // bouton « Idée » allumé dans le formulaire d'ajout
   ficheTache: null,             // id de la tâche ouverte
   ficheRaccourci: false,        // écran de réglage du raccourci iPhone
   raccourci: null,              // { actif, cree_le, dernier_usage }
@@ -53,13 +54,13 @@ async function enregistrerTache(fonction, parametres, messageOk) {
 
 // ── Classement ─────────────────────────────────────────────────────────────────
 const estOuverte = (t) => t.statut === "a_faire" || t.statut === "en_cours";
-const aTrier = () => etat.taches.filter((t) => t.a_trier && estOuverte(t));
+const aTrier = () => etat.taches.filter((t) => t.a_trier && estOuverte(t) && !t.idee);
 const estEnRetard = (t) => estOuverte(t) && t.echeance && t.echeance < aujourdhui();
 
 // En retard, prévues aujourd'hui, en cours, ou prioritaires sans date
 function tachesDuJour() {
   const jour = aujourdhui();
-  return etat.taches.filter((t) => estOuverte(t) && !t.a_trier && (
+  return etat.taches.filter((t) => estOuverte(t) && !t.a_trier && !t.idee && (
     (t.echeance && t.echeance <= jour) || t.statut === "en_cours" || (t.prioritaire && !t.echeance)
   ));
 }
@@ -90,7 +91,7 @@ function navigationSections() {
 }
 
 function enteteTaches() {
-  const titre = { aujourdhui: "Aujourd'hui", "a-venir": "À venir", toutes: "Toutes les tâches" }[etat.ongletTaches];
+  const titre = { aujourdhui: "Aujourd'hui", "a-venir": "À venir", toutes: "Toutes les tâches", idees: "Idées" }[etat.ongletTaches];
   return `
     ${navigationSections()}
     <header class="entete">
@@ -106,20 +107,22 @@ function enteteTaches() {
 function formulaireAjout() {
   return `
     <form class="ajout-tache" id="nouvelle-tache" autocomplete="off">
-      <input type="text" name="titre" maxlength="300" placeholder="Ajouter une tâche" aria-label="Nouvelle tâche" required>
+      <input type="text" name="titre" maxlength="300" placeholder="${etat.ajoutIdee ? "Noter une idée" : "Ajouter une tâche"}" aria-label="${etat.ajoutIdee ? "Nouvelle idée" : "Nouvelle tâche"}" required>
       <div class="ajout-options">
         <div class="espaces" role="group" aria-label="Espace">${Object.entries(ESPACES).map(([cle, nom]) => `
           <button type="button" class="espace-choix ${cle} ${etat.espaceAjout === cle ? "actif" : ""}" data-action="espace-ajout" data-espace="${cle}" aria-pressed="${etat.espaceAjout === cle}">${nom}</button>`).join("")}
+          <button type="button" class="espace-choix idee ${etat.ajoutIdee ? "actif" : ""}" data-action="idee-ajout" aria-pressed="${etat.ajoutIdee}">💡 Idée</button>
         </div>
-        <input type="date" name="echeance" aria-label="Échéance (facultative)" min="${ajouterJours(aujourdhui(), -365)}">
+        ${etat.ajoutIdee ? "" : `<input type="date" name="echeance" aria-label="Échéance (facultative)" min="${ajouterJours(aujourdhui(), -365)}">`}
       </div>
-      <button class="bouton" type="submit">Ajouter</button>
+      <button class="bouton" type="submit">${etat.ajoutIdee ? "Noter l'idée" : "Ajouter"}</button>
     </form>`;
 }
 
 function ligneTache(t) {
   const fini = !estOuverte(t);
   const details = [
+    t.idee ? '<span class="badge-idee">idée</span>' : "",
     t.a_trier ? '<span class="badge-trier">à trier</span>' : `<span class="badge-espace ${t.espace}">${ESPACES[t.espace]}</span>`,
     t.echeance ? `<span class="${estEnRetard(t) ? "en-retard" : ""}">${estEnRetard(t) ? "en retard · " : ""}${libelleEcheance(t.echeance)}</span>` : "",
     t.statut === "en_cours" ? "<span>en cours</span>" : "",
@@ -154,7 +157,7 @@ function ecranAujourdhui() {
   const enRetard = duJour.filter((t) => t.echeance && t.echeance < jour);
   const aujourdhuiMeme = duJour.filter((t) => t.echeance === jour);
   const autres = duJour.filter((t) => !t.echeance || t.echeance > jour);
-  const faitesAujourdhui = etat.taches.filter((t) => t.statut === "fait" && t.termine_le && dateIso(new Date(t.termine_le)) === jour);
+  const faitesAujourdhui = etat.taches.filter((t) => t.statut === "fait" && !t.idee && t.termine_le && dateIso(new Date(t.termine_le)) === jour);
 
   const trier = aTrier();
   const blocTrier = trier.length ? `<h2 class="titre-section">À trier <span class="compte">${trier.length}</span></h2>
@@ -173,8 +176,8 @@ function ecranAujourdhui() {
 
 function ecranAVenir() {
   const jour = aujourdhui();
-  const ouvertes = etat.taches.filter((t) => estOuverte(t) && !t.a_trier && t.echeance && t.echeance > jour);
-  const sansDate = etat.taches.filter((t) => estOuverte(t) && !t.a_trier && !t.echeance);
+  const ouvertes = etat.taches.filter((t) => estOuverte(t) && !t.a_trier && !t.idee && t.echeance && t.echeance > jour);
+  const sansDate = etat.taches.filter((t) => estOuverte(t) && !t.a_trier && !t.idee && !t.echeance);
   const parJour = new Map();
   for (const t of ouvertes.filter((t) => t.echeance <= ajouterJours(jour, 13))) {
     parJour.set(t.echeance, [...(parJour.get(t.echeance) ?? []), t]);
@@ -191,8 +194,8 @@ function ecranAVenir() {
 
 function ecranToutes() {
   const filtre = (t) => !etat.filtreEspace || t.espace === etat.filtreEspace;
-  const ouvertes = etat.taches.filter((t) => estOuverte(t) && !t.a_trier && filtre(t));
-  const finies = etat.taches.filter((t) => !estOuverte(t) && filtre(t))
+  const ouvertes = etat.taches.filter((t) => estOuverte(t) && !t.a_trier && !t.idee && filtre(t));
+  const finies = etat.taches.filter((t) => !estOuverte(t) && !t.idee && filtre(t))
     .sort((a, b) => (b.termine_le ?? "").localeCompare(a.termine_le ?? ""));
   const espaces = etat.filtreEspace ? [etat.filtreEspace] : Object.keys(ESPACES);
 
@@ -208,6 +211,17 @@ function ecranToutes() {
     ${etat.afficherTerminees ? listeTaches(finies) : ""}`;
 }
 
+// Les idées ouvertes, rangées par espace
+function ecranIdees() {
+  const idees = etat.taches.filter((t) => t.idee && estOuverte(t));
+  if (!idees.length) {
+    return `<p class="vide">Aucune idée pour l'instant.<br>Allume « 💡 Idée » au-dessus, puis dicte ou écris ton idée.</p>`;
+  }
+  return `
+    <p class="note aide">Touche une idée pour la modifier ou la transformer en tâche.</p>
+    ${Object.keys(ESPACES).map((e) => groupe(ESPACES[e], idees.filter((t) => t.espace === e))).join("")}`;
+}
+
 function ficheTache() {
   const t = etat.taches.find((x) => x.id === etat.ficheTache);
   if (!t) return "";
@@ -216,9 +230,10 @@ function ficheTache() {
     <div class="voile" data-action="fermer-tache">
       <section class="fiche" role="dialog" aria-modal="true" aria-label="Tâche">
         <div class="tete">
-          <h2>${intranet ? echapper(t.titre) : "Modifier la tâche"}</h2>
+          <h2>${intranet ? echapper(t.titre) : t.idee ? "Modifier l'idée" : "Modifier la tâche"}</h2>
           <button class="icone" data-action="fermer-tache" aria-label="Fermer">${ICONES.fermer}</button>
         </div>
+        ${t.idee ? `<button class="bouton" data-action="transformer-idee" style="margin-bottom: 12px">Transformer en tâche</button>` : ""}
         ${t.source === "mail" && t.source_url ? `<p class="note">Tâche issue d'un mail. <a class="lien" href="${echapper(t.source_url)}" target="_blank" rel="noopener">Ouvrir le mail</a></p>` : ""}
         ${intranet ? `<p class="note">Tâche recopiée de l'intranet Molie : elle se modifie dans l'intranet.${t.source_url ? ` <a class="lien" href="${echapper(t.source_url)}" target="_blank" rel="noopener">Ouvrir dans l'intranet</a>` : ""}</p>` : `
         <form id="modifier-tache" autocomplete="off">
@@ -297,11 +312,12 @@ function barreOngletsTaches() {
     ${onglet("aujourdhui", "Aujourd'hui", '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>')}
     ${onglet("a-venir", "À venir", '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>')}
     ${onglet("toutes", "Toutes", '<svg viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>')}
+    ${onglet("idees", "Idées", '<svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>')}
   </div></nav>`;
 }
 
 function ecranTaches() {
-  const corps = { aujourdhui: ecranAujourdhui, "a-venir": ecranAVenir, toutes: ecranToutes }[etat.ongletTaches]();
+  const corps = { aujourdhui: ecranAujourdhui, "a-venir": ecranAVenir, toutes: ecranToutes, idees: ecranIdees }[etat.ongletTaches]();
   return `
     ${enteteTaches()}
     ${etat.erreur ? `<p class="erreur">${echapper(etat.erreur)}</p>` : ""}
@@ -345,6 +361,18 @@ async function actionTaches(cible) {
       rendre();
       restaurerSaisieAjout();
       return true;
+    case "idee-ajout":
+      etat.ajoutIdee = !etat.ajoutIdee;
+      memoriserSaisieAjout();
+      rendre();
+      restaurerSaisieAjout();
+      return true;
+    case "transformer-idee": {
+      const idTache = etat.ficheTache;
+      etat.ficheTache = null;
+      await enregistrerTache("transformer_idee", { p_id: idTache }, "Idée transformée en tâche");
+      return true;
+    }
     case "filtre-espace":
       etat.filtreEspace = cible.dataset.espace || null;
       rendre();
@@ -447,6 +475,12 @@ async function soumettreTaches(formulaire) {
     const donnees = new FormData(formulaire);
     const titre = String(donnees.get("titre") || "").trim();
     if (!titre) return true;
+    if (etat.ajoutIdee) {
+      const ok = await enregistrerTache("creer_idee", { p_titre: titre, p_espace: etat.espaceAjout },
+        `Idée notée dans ${ESPACES[etat.espaceAjout]}`);
+      if (ok) document.querySelector("#nouvelle-tache input[name=titre]")?.focus();
+      return true;
+    }
     const ok = await enregistrerTache("creer_tache", {
       p_titre: titre, p_espace: etat.espaceAjout, p_echeance: donnees.get("echeance") || null,
     }, `Ajoutée dans ${ESPACES[etat.espaceAjout]}`);
@@ -475,13 +509,13 @@ async function soumettreTaches(formulaire) {
 let saisieAjout = null;
 function memoriserSaisieAjout() {
   const f = document.getElementById("nouvelle-tache");
-  saisieAjout = f ? { titre: f.titre.value, echeance: f.echeance.value } : null;
+  saisieAjout = f ? { titre: f.titre.value, echeance: f.echeance?.value ?? "" } : null;
 }
 function restaurerSaisieAjout() {
   const f = document.getElementById("nouvelle-tache");
   if (!f || !saisieAjout) return;
   f.titre.value = saisieAjout.titre;
-  f.echeance.value = saisieAjout.echeance;
+  if (f.echeance) f.echeance.value = saisieAjout.echeance;
   f.titre.focus();
   saisieAjout = null;
 }
